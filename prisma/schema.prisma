@@ -1,0 +1,716 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// AUTH — ADMIN
+// ─────────────────────────────────────────────
+
+model AdminUser {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  password           String
+  name               String
+  role               AdminRole @default(ADMIN)
+  isActive           Boolean   @default(true)
+  lastLogin          DateTime?
+  resetToken         String?   @unique
+  resetTokenExpiry   DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([email])
+  @@map("admin_users")
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+}
+
+enum Idioma {
+  PT
+  ES
+}
+
+// ─────────────────────────────────────────────
+// AUTH — STUDENT
+// ─────────────────────────────────────────────
+
+model Student {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  password         String
+  isActive         Boolean   @default(true)
+  emailVerified    DateTime?
+  lastLogin        DateTime?
+  resetToken       String?   @unique
+  resetTokenExpiry DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  profile        StudentProfile?
+  avatar         StudentAvatar?
+  fieldAccess      StudentFieldAccess[]
+  courseAccess     StudentCourseAccess[]
+  appAccess        StudentAppAccess[]
+  stripeData       StripeCustomerData?
+  lessonProgress   LessonProgress[]
+  comments         LessonComment[]
+  communityPosts   AppCommunityPost[]
+
+  @@index([email])
+  @@map("students")
+}
+
+model StudentProfile {
+  id        String  @id @default(cuid())
+  studentId String  @unique
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  firstName String
+  lastName  String
+  whatsapp  String?
+  instagram String?
+  facebook  String?
+  bio       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("student_profiles")
+}
+
+model StudentAvatar {
+  id        String  @id @default(cuid())
+  studentId String  @unique
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  url        String
+  storageKey String?
+  mimeType   String?
+  sizeBytes  Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("student_avatars")
+}
+
+// ─────────────────────────────────────────────
+// CONTENT — FIELDS (ÁREAS)
+// ─────────────────────────────────────────────
+
+model Field {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String?
+  imageUrl    String?
+  isActive    Boolean @default(true)
+  maxLevels   Int     @default(20)
+  sortOrder   Int     @default(0)
+  idioma      Idioma  @default(PT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  courses       Course[]
+  apps          App[]
+  studentAccess StudentFieldAccess[]
+
+  @@index([slug])
+  @@map("fields")
+}
+
+// ─────────────────────────────────────────────
+// CONTENT — COURSES
+// ─────────────────────────────────────────────
+
+model Course {
+  id           String  @id @default(cuid())
+  fieldId      String
+  field        Field   @relation(fields: [fieldId], references: [id])
+  title        String
+  slug         String  @unique
+  description  String?
+  imageUrl     String? // Cloudflare URL
+  thumbnailUrl String? // Cloudflare URL
+  checkoutUrl  String? // Checkout / sales page URL
+  stripePriceId String? @unique // Stripe Price ID (price_xxx)
+  level        Int     @default(1)
+  isPublished  Boolean @default(false)
+  isActive     Boolean @default(true)
+  sortOrder    Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  modules       Module[]
+  assetLinks    CourseAssetLink[]
+  accessLevels  CourseAccessLevel[]
+  studentAccess StudentCourseAccess[]
+
+  @@index([slug])
+  @@index([fieldId])
+  @@map("courses")
+}
+
+model Module {
+  id          String  @id @default(cuid())
+  courseId    String
+  course      Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  sortOrder   Int     @default(0)
+  isPublished Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lessons Lesson[]
+
+  @@index([courseId])
+  @@map("modules")
+}
+
+model Lesson {
+  id          String  @id @default(cuid())
+  moduleId    String
+  module      Module  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  videoUrl     String? // YouTube / Vimeo embed URL
+  thumbnailUrl String? // Custom thumbnail — used for PDF-only lessons
+  duration     Int?    // seconds
+  sortOrder        Int     @default(0)
+  isPublished      Boolean @default(false)
+  isFree           Boolean @default(false)
+  releaseAfterDays Int     @default(0) // 0 = imediata; N = libera N dias após acesso ao curso
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  files    LessonFile[]
+  progress LessonProgress[]
+  comments LessonComment[]
+
+  @@index([moduleId])
+  @@map("lessons")
+}
+
+model LessonFile {
+  id       String @id @default(cuid())
+  lessonId String
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  name      String
+  fileUrl   String // Cloudflare URL
+  fileType  String?
+  sizeBytes Int?
+  sortOrder Int    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([lessonId])
+  @@map("lesson_files")
+}
+
+// ─────────────────────────────────────────────
+// CONTENT — ASSET LINKS (Cloudflare URLs)
+// ─────────────────────────────────────────────
+
+model CourseAssetLink {
+  id       String        @id @default(cuid())
+  courseId String
+  course   Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  type     AssetLinkType
+  label    String
+  url      String        // Cloudflare or external URL
+  sortOrder Int          @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([courseId])
+  @@map("course_asset_links")
+}
+
+enum AssetLinkType {
+  IMAGE
+  PDF
+  FILE
+  VIDEO
+  EXTERNAL
+}
+
+// ─────────────────────────────────────────────
+// ACCESS CONTROL
+// ─────────────────────────────────────────────
+
+model StudentFieldAccess {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fieldId   String
+  field     Field   @relation(fields: [fieldId], references: [id])
+
+  currentLevel Int       @default(1)
+  grantedAt    DateTime  @default(now())
+  grantedBy    String?
+  expiresAt    DateTime?
+  isActive     Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, fieldId])
+  @@index([studentId])
+  @@index([fieldId])
+  @@map("student_field_access")
+}
+
+model StudentCourseAccess {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  grantedAt DateTime  @default(now())
+  expiresAt DateTime?
+  isActive  Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, courseId])
+  @@index([studentId])
+  @@index([courseId])
+  @@map("student_course_access")
+}
+
+model CourseAccessLevel {
+  id       String @id @default(cuid())
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  level    Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, level])
+  @@index([courseId])
+  @@map("course_access_levels")
+}
+
+// ─────────────────────────────────────────────
+// CONTENT — LESSON PROGRESS
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// COMENTÁRIOS DAS AULAS
+// ─────────────────────────────────────────────
+
+model LessonComment {
+  id        String               @id @default(cuid())
+  lessonId  String
+  lesson    Lesson               @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  content   String
+  status    LessonCommentStatus  @default(PENDING)
+  adminReply String?
+  repliedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([lessonId])
+  @@index([studentId])
+  @@index([status])
+  @@map("lesson_comments")
+}
+
+enum LessonCommentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model LessonProgress {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  lessonId  String
+  lesson    Lesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  watchedSecs Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, lessonId])
+  @@index([studentId])
+  @@index([lessonId])
+  @@map("lesson_progress")
+}
+
+// ─────────────────────────────────────────────
+// STRIPE — preparado, sem integração ativa
+// ─────────────────────────────────────────────
+
+model StripeCustomerData {
+  id        String  @id @default(cuid())
+  studentId String  @unique
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  stripeCustomerId String  @unique
+  email            String
+  name             String?
+  metadata         Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subscriptions StripeSubscription[]
+  webhookLogs   StripeWebhookLog[]
+
+  @@index([stripeCustomerId])
+  @@map("stripe_customer_data")
+}
+
+model StripeSubscription {
+  id                   String             @id @default(cuid())
+  stripeCustomerDataId String
+  stripeCustomerData   StripeCustomerData @relation(fields: [stripeCustomerDataId], references: [id])
+
+  stripeSubscriptionId  String    @unique
+  status                String
+  planId                String?
+  priceId               String?
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean   @default(false)
+  canceledAt            DateTime?
+  metadata              Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stripeSubscriptionId])
+  @@index([stripeCustomerDataId])
+  @@map("stripe_subscriptions")
+}
+
+model StripeWebhookLog {
+  id                   String              @id @default(cuid())
+  stripeCustomerDataId String?
+  stripeCustomerData   StripeCustomerData? @relation(fields: [stripeCustomerDataId], references: [id])
+
+  eventId     String   @unique
+  eventType   String
+  payload     Json
+  processed   Boolean  @default(false)
+  processedAt DateTime?
+  error       String?
+
+  createdAt DateTime @default(now())
+
+  @@index([eventType])
+  @@index([processed])
+  @@map("stripe_webhook_logs")
+}
+
+// ─────────────────────────────────────────────
+// INTEGRATIONS — preparado, sem integração ativa
+// ─────────────────────────────────────────────
+
+model Integration {
+  id          String          @id @default(cuid())
+  name        String
+  slug        String          @unique
+  type        IntegrationType
+  description String?
+  isActive    Boolean         @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  credentials IntegrationCredential[]
+  webhookLogs WebhookLog[]
+  config      ExternalServiceConfig?
+
+  @@map("integrations")
+}
+
+enum IntegrationType {
+  PAYMENT
+  EMAIL_MARKETING
+  CRM
+  WEBHOOK
+  API
+  OTHER
+}
+
+model IntegrationCredential {
+  id            String      @id @default(cuid())
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  key   String
+  value String // store encrypted at application level
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([integrationId, key])
+  @@map("integration_credentials")
+}
+
+model WebhookLog {
+  id            String       @id @default(cuid())
+  integrationId String?
+  integration   Integration? @relation(fields: [integrationId], references: [id])
+
+  source      String
+  eventType   String
+  payload     Json
+  status      WebhookStatus @default(PENDING)
+  processedAt DateTime?
+  error       String?
+
+  createdAt DateTime @default(now())
+
+  @@index([status])
+  @@index([source])
+  @@map("webhook_logs")
+}
+
+enum WebhookStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model EmailQueue {
+  id           String    @id @default(cuid())
+  to           String
+  templateSlug String
+  variables    Json
+  sendAt       DateTime
+  sent         Boolean   @default(false)
+  sentAt       DateTime?
+  error        String?
+
+  createdAt DateTime @default(now())
+
+  @@index([sent, sendAt])
+  @@map("email_queue")
+}
+
+model EmailTemplate {
+  id          String  @id @default(cuid())
+  slug        String  @unique  // ex: "boas-vindas", "recuperacao-senha", "acesso-liberado"
+  name        String           // nome exibido no admin
+  subject     String           // assunto do email (suporta variáveis)
+  html        String           // corpo HTML (suporta variáveis)
+  variables   String           // lista de variáveis disponíveis (JSON array de strings)
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("email_templates")
+}
+
+// ─────────────────────────────────────────────
+// APPS — Aplicativos interativos
+// ─────────────────────────────────────────────
+
+model App {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  description   String?
+  imageUrl      String?  // capa na listagem (16:9)
+
+  fieldId       String?  // Campo/área a que pertence (ex: Música Sem Limites)
+  field         Field?   @relation(fields: [fieldId], references: [id])
+  level         Int      @default(1)         // nível de acesso (1–20)
+  checkoutUrl   String?  // URL de checkout/vendas quando bloqueado
+  stripePriceId String?  @unique             // Stripe Price ID para liberar acesso
+
+  isPublished   Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  banners          AppBanner[]
+  cards            AppCard[]
+  communityPosts   AppCommunityPost[]
+  updates          AppUpdate[]
+  studentAccess    StudentAppAccess[]
+
+  @@index([slug])
+  @@index([fieldId])
+  @@map("apps")
+}
+
+model AppBanner {
+  id        String  @id @default(cuid())
+  appId     String
+  app       App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+  imageUrl  String  // Cloudflare URL — formato YouTube thumbnail 16:9
+  linkUrl   String? // link opcional ao clicar
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([appId])
+  @@map("app_banners")
+}
+
+enum AppCardDestType {
+  COURSE
+  MODULE
+  LESSON
+}
+
+model AppCard {
+  id          String           @id @default(cuid())
+  appId       String
+  app         App              @relation(fields: [appId], references: [id], onDelete: Cascade)
+  imageUrl    String           // Cloudflare URL — formato 4:5
+  title       String
+  description String?
+  destType    AppCardDestType? // legado — mantido para compatibilidade
+  destId      String?          // legado — mantido para compatibilidade
+
+  // Conteúdo da aula
+  videoUrl          String?  // Vimeo ou YouTube embed URL
+  videoTitle        String?
+  videoDescription  String?
+  pdfUrl            String?  // Cloudflare PDF URL
+
+  sortOrder   Int     @default(0)
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([appId])
+  @@map("app_cards")
+}
+
+// ─────────────────────────────────────────────
+// APPS — Acesso de Alunos
+// ─────────────────────────────────────────────
+
+model StudentAppAccess {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  appId     String
+  app       App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  grantedAt DateTime  @default(now())
+  expiresAt DateTime?
+  isActive  Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, appId])
+  @@index([studentId])
+  @@index([appId])
+  @@map("student_app_access")
+}
+
+// ─────────────────────────────────────────────
+// APPS — Atualizações (Feed do admin)
+// ─────────────────────────────────────────────
+
+model AppUpdate {
+  id          String   @id @default(cuid())
+  appId       String
+  app         App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  title       String
+  body        String?              // texto/descrição (opcional)
+  imageUrl    String?              // Cloudflare URL — sem upload
+  linkUrl     String?              // link ao clicar no card
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  publishAt   DateTime @default(now()) // agendamento: não aparece antes desta data
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([appId, isActive, publishAt])
+  @@map("app_updates")
+}
+
+// ─────────────────────────────────────────────
+// APPS — Comunidade
+// ─────────────────────────────────────────────
+
+enum CommunityPostStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AppCommunityPost {
+  id        String               @id @default(cuid())
+  appId     String
+  app       App                  @relation(fields: [appId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  body      String               // texto da publicação (max 1000)
+  image1Url String?              // base64 ou Cloudflare URL (comprimida no cliente)
+  image2Url String?
+
+  status    CommunityPostStatus  @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([appId, status])
+  @@index([studentId])
+  @@map("app_community_posts")
+}
+
+model ExternalServiceConfig {
+  id            String      @id @default(cuid())
+  integrationId String      @unique
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  apiKey     String?
+  token      String?
+  secret     String?
+  webhookUrl String?
+  endpoint   String?
+  accountId  String?
+  metadata   Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("external_service_configs")
+}

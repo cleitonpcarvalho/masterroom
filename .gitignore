@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing
+coverage/
+
+# Next.js
+.next/
+out/
+build/
+
+# Production
+dist/
+
+# Env files — NEVER commit
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Vercel
+.vercel
+
+# Prisma generated client (regenerated on install)
+# prisma/client/
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+*.pem
+
+# macOS disco externo — artefactos do sistema
+Users/
+Volumes/
+._*
+._.git
+._.env*
+
+# IDE
+.idea/
+.vscode/
+.claude/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
